@@ -1,6 +1,6 @@
-from typing import Any
+from typing import Any, cast
 
-from cfn_typed import get_att, ref
+from cfn_typed import Resources, get_att, ref
 from cfn_typed.testing import assert_template_ok
 
 from cfn_typed_sumo import sam
@@ -15,7 +15,7 @@ def test_sam_template_has_the_transform_and_globals() -> None:
     tpl = sam.template({"Worker": fn}, function_globals={"Runtime": "python3.12", "Timeout": 30})
     assert tpl["Transform"] == "AWS::Serverless-2016-10-31"
     assert tpl["Globals"] == {"Function": {"Runtime": "python3.12", "Timeout": 30}}
-    assert tpl["Resources"]["Worker"]["Properties"]["Events"]["Orders"] == {
+    assert cast(Resources, tpl["Resources"])["Worker"]["Properties"]["Events"]["Orders"] == {
         "Type": "SQS", "Properties": {"Queue": get_att("Queue", "Arn"), "BatchSize": 10, "MaximumBatchingWindowInSeconds": 5},
     }
 
@@ -32,7 +32,7 @@ def test_schedule_event_and_simple_table_render() -> None:
         "Table": serverless.simple_table(),
     })
     assert tpl["Resources"]["Table"] == {"Type": "AWS::Serverless::SimpleTable"}
-    assert tpl["Resources"]["Cleanup"]["Properties"]["Events"]["Nightly"]["Type"] == "Schedule"
+    assert cast(Resources, tpl["Resources"])["Cleanup"]["Properties"]["Events"]["Nightly"]["Type"] == "Schedule"
     assert_template_ok(tpl)
 
 

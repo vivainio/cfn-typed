@@ -244,6 +244,8 @@ def find_constraint_problems(template: Mapping[str, Any], types: ModuleType | Ma
     tables, resolver = _Tables(types), _Resolver(template, defaults)
     problems: list[str] = []
     for logical, resource in template.get("Resources", {}).items():
+        if not isinstance(resource, Mapping):
+            continue
         props = resource.get("Properties")
         table = tables.get(resource.get("Type"))
         if table and isinstance(props, Mapping):

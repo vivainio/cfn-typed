@@ -21,6 +21,8 @@ import re
 from collections.abc import Mapping
 from typing import Any
 
+from cfn_typed._resource_entries import FOR_EACH_PREFIX, loop_parts, resource_entries
+
 _SUB_VAR = re.compile(r"\$\{([^}]*)\}")
 
 
@@ -30,14 +32,15 @@ def _suggest(name: str, known: set[str]) -> str:
 
 
 class _Walker:
-    def __init__(self, template: Mapping[str, Any]) -> None:
-        self.resources: set[str] = set(template.get("Resources", {}))
+    def __init__(self, template: Mapping[str, Any], resources: Mapping[str, Mapping[str, Any]]) -> None:
+        self.resources = set(resources)
+        self.identifiers: tuple[str, ...] = ()
         self.parameters: set[str] = set(template.get("Parameters", {}))
         self.conditions: set[str] = set(template.get("Conditions", {}))
         self.mappings: set[str] = set(template.get("Mappings", {}))
         self.problems: list[str] = []
         self.uses: set[str] = set()  # resources referred to inside the part being walked
-        self.cond_of = {n: r.get("Condition") for n, r in template.get("Resources", {}).items() if isinstance(r, Mapping)}
+        self.cond_of = {n: r.get("Condition") for n, r in resources.items()}
         self.defs: Mapping[str, Any] = template.get("Conditions", {})
         self.owner: object = None  # the Condition of the resource or output being walked
         self.active: list[object] = []  # conditions of the Fn::If branches around the node being walked
@@ -61,7 +64,7 @@ class _Walker:
 
     def _value(self, name: object, path: str, what: str) -> None:
         """A `Ref` or `${Name}`: a resource, a parameter or a pseudo parameter."""
-        if not isinstance(name, str) or name.startswith("AWS::"):
+        if not isinstance(name, str) or name.startswith("AWS::") or name in self.identifiers:
             return
         if name in self.resources:
             self.uses.add(name)
@@ -159,10 +162,25 @@ def _cycle(graph: Mapping[str, set[str]]) -> list[str] | None:
 
 
 def _run(template: Mapping[str, Any]) -> _Walker:
-    w = _Walker(template)
+    entries = list(resource_entries(template.get("Resources", {})))
+    resources = {
+        name: value for name, _, value, _ in entries
+        if not name.startswith(FOR_EACH_PREFIX) and isinstance(value, Mapping)
+    }
+    w = _Walker(template, resources)
     graph: dict[str, set[str]] = {}
-    for logical, resource in template.get("Resources", {}).items():
-        path = f"Resources.{logical}"
+    for logical, path, resource, identifiers in entries:
+        w.identifiers = identifiers
+        w.owner = None
+        if logical.startswith(FOR_EACH_PREFIX):
+            parts = loop_parts(resource)
+            if parts is None:
+                w.problems.append(f"{path}: expected [identifier, collection, resource fragment]")
+            else:
+                w.walk(parts[1], f"{path}[1]")
+            continue
+        if not isinstance(resource, Mapping):
+            continue
         w.uses = set()
         w.owner = resource.get("Condition")
         w.walk({k: v for k, v in resource.items() if k not in ("DependsOn", "Condition")}, path)
@@ -172,6 +190,7 @@ def _run(template: Mapping[str, Any]) -> _Walker:
         if "Condition" in resource:
             w._condition(resource["Condition"], f"{path}.Condition", "Condition")
         graph[logical] = set(w.uses)
+    w.identifiers = ()
     for section in ("Conditions", "Outputs"):
         for name, body in template.get(section, {}).items():
             path = f"{section}.{name}"

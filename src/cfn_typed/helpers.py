@@ -1,10 +1,11 @@
 """Small hand-written helpers that need no generated types."""
 
-from collections.abc import Mapping
-from typing import Any
+from collections.abc import Mapping, Sequence
+from typing import Any, cast, overload
 
-from cfn_typed.base import AnyResource, HasResources, Resources, Tag
-from cfn_typed.intrinsics import Expr
+from cfn_typed._resource_entries import FOR_EACH_PREFIX
+from cfn_typed.base import ForEach, ForEachCollection, HasResources, LoopResources, ResourceEntry, Resources, Tag, Template
+from cfn_typed.intrinsics import Expr, Ref
 
 
 def tags(**kv: Expr[str]) -> list[Expr[Tag]]:
@@ -24,16 +25,51 @@ def merge(base: Mapping[str, Any], override: Mapping[str, Any]) -> dict[str, Any
     return out
 
 
-def combine(*fragments: Resources | HasResources) -> Resources:
+@overload
+def combine(*fragments: Resources | HasResources) -> Resources: ...
+
+
+@overload
+def combine(*fragments: Resources | LoopResources | HasResources) -> LoopResources: ...
+
+
+def combine(*fragments: Resources | LoopResources | HasResources) -> Resources | LoopResources:
     """Merge fragments like `|`, but refuse to silently overwrite a logical ID.
 
     Each fragment is a `Resources` dict or a handle with a `resources` attribute.
     """
-    out: dict[str, AnyResource] = {}
+    out: LoopResources = {}
     for fragment in fragments:
-        resources = fragment if isinstance(fragment, dict) else fragment.resources
+        resources = cast(Resources | LoopResources, fragment) if isinstance(fragment, dict) else fragment.resources
         clash = out.keys() & resources.keys()
         if clash:
             raise ValueError(f"duplicate logical IDs: {', '.join(sorted(clash))}")
-        out |= resources
+        out.update(resources)
     return out
+
+
+def for_each(
+    name: str, identifier: str, collection: Sequence[str] | Ref, resources: Mapping[str, ResourceEntry]
+) -> LoopResources:
+    """Build a resource fragment for `combine`. Enable the transform with `with_language_extensions`."""
+    items: ForEachCollection
+    if isinstance(collection, Sequence):
+        items = list(collection)
+    else:
+        items = collection
+    loop: ForEach = [identifier, items, dict(resources)]
+    return {f"{FOR_EACH_PREFIX}{name}": loop}
+
+
+def with_language_extensions(template: Template) -> Template:
+    """Return a template with AWS::LanguageExtensions enabled ahead of SAM, if present."""
+    extension = "AWS::LanguageExtensions"
+    transform = template.get("Transform")
+    if transform is None:
+        return {**template, "Transform": extension}
+    if transform == extension:
+        return template.copy()
+    transforms = transform if isinstance(transform, list) else [transform]
+    if transforms and transforms[0] == extension:
+        return template.copy()
+    return {**template, "Transform": [extension, *(item for item in transforms if item != extension)]}

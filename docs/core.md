@@ -15,7 +15,9 @@ import cfn_typed as cfn
 | Name | What it is |
 |---|---|
 | `Template` | the top-level `TypedDict`: `Resources`, `Parameters`, `Outputs`, `Conditions`, `Mappings`, `Metadata`, `Rules`, `Transform` |
-| `Resources` | `dict[str, AnyResource]`, the type of `Template["Resources"]` and of a pattern's fragment |
+| `Resources` | a pattern's resource fragment, with `AnyResource` as the default entry type |
+| `LoopResources` | a resource fragment that can contain both resource dicts and loop entries |
+| `ForEach` | the three-element array for an `Fn::ForEach::<name>` entry |
 | `AnyResource` | any generated resource dict: `Type`, optional `Properties`, `DependsOn`, `Condition`, ... |
 | `Parameter` | one entry of `Template["Parameters"]`, with every documented attribute (`MinLength`, `AllowedPattern`, `ConstraintDescription`, ...) |
 | `Output` | one entry of `Template["Outputs"]` |
@@ -59,6 +61,8 @@ in `cfn_typed.policy`, not at the top level. They are listed on the [policy page
 | Name | What it is |
 |---|---|
 | `combine` | merge `Resources` fragments and refuse a duplicate logical ID, which `\|` would silently overwrite |
+| `for_each` | build a typed `Fn::ForEach` resource fragment |
+| `with_language_extensions` | enable `AWS::LanguageExtensions` on a template, ahead of the SAM transform when present |
 | `HasResources` | the protocol `combine` accepts besides a dict: anything with a `resources` attribute |
 | `merge` | deep merge of nested mappings, like Jsonnet's `+`; returns `dict[str, Any]`, so it is unchecked |
 | `tags` | `tags(Stage="prod")` as a list of `Tag` |
@@ -133,3 +137,24 @@ In `cfn_typed.testing`, not the top level. See [Testing](testing.md).
 | `assert_same_machine` | fail unless two state machine definitions are the same, listing each difference (key order ignored); the test that a machine rebuilt from [fragments](state-machines.md#fragments-reuse-in-a-big-machine) changed nothing |
 | `assert_nothing_unused` | fail on a parameter, condition or mapping nothing refers to |
 | `assert_template_ok` | run all of the checks above in one call, with each problem listed under its check; `rules=` adds a company's own [rules](patterns/company-rules.md), written with `cfn_typed.rules` (`require`, `forbid`, `each`) and `cfn_typed.query` (`resources_of`, `prop`) |
+
+## Resource loops
+
+Use `for_each` with a literal collection or a `Ref` to a `CommaDelimitedList`
+parameter. The fragment works with `combine` and can contain nested resource loops.
+Enable the transform when assembling the template.
+
+```python
+topics = cfn.for_each(
+    "Topics", "Name", cfn.ref("Names"),
+    {"Topic${Name}": {"Type": "AWS::SNS::Topic", "Properties": {"TopicName": cfn.ref("Name")}}},
+)
+template = cfn.with_language_extensions({
+    "Parameters": {"Names": {"Type": "CommaDelimitedList"}},
+    "Resources": topics,
+})
+```
+
+The reference and unused checks walk loop collections and bodies. The limits check
+validates the literal parts of the logical IDs inside each body. CloudFormation
+expands the loops at deploy time and applies quotas to the resulting template.

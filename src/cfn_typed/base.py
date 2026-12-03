@@ -3,7 +3,7 @@
 from collections.abc import Mapping
 from typing import Any, Literal, NotRequired, Protocol, ReadOnly, TypedDict
 
-from cfn_typed.intrinsics import ConditionFn, Expr
+from cfn_typed.intrinsics import ConditionFn, Expr, Ref
 
 type DependsOn = str | list[str]
 type DeletionPolicy = Literal["Delete", "Retain", "RetainExceptOnCreate", "Snapshot"]
@@ -51,7 +51,12 @@ class Output(TypedDict):
     Condition: NotRequired[str]
 
 
-type Resources = dict[str, AnyResource]
+type ForEachCollection = list[str] | Ref
+# The JSON/YAML array holds an identifier, a collection and a resource fragment in that order.
+type ForEach = list[str | ForEachCollection | LoopResources | Resources]
+type ResourceEntry = AnyResource | ForEach
+type Resources[Entry = AnyResource] = dict[str, Entry]
+type LoopResources = Resources[ResourceEntry]
 
 
 class HasResources(Protocol):
@@ -69,9 +74,9 @@ class Template(TypedDict):
     Rules: NotRequired[dict[str, Any]]
     Mappings: NotRequired[dict[str, dict[str, Any]]]
     Conditions: NotRequired[dict[str, ConditionFn]]
-    Transform: NotRequired[str | list[str] | dict[str, Any]]
+    Transform: NotRequired[str | list[str | dict[str, Any]] | list[str] | dict[str, Any]]
     Globals: NotRequired[dict[str, Any]]  # AWS SAM: defaults for every function, API and table
-    Resources: Resources
+    Resources: Resources | LoopResources
     Outputs: NotRequired[dict[str, Output]]
 
 

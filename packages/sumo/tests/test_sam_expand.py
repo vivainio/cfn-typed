@@ -3,10 +3,10 @@
 import copy
 import json
 import re
-from typing import Any
+from typing import Any, cast
 
 import pytest
-from cfn_typed import allow, get_att, ref
+from cfn_typed import Resources, allow, get_att, ref
 from cfn_typed.testing import assert_template_ok
 
 from cfn_typed_sumo import sam
@@ -72,7 +72,7 @@ def normal(value: Any) -> Any:
 def test_expand_has_no_transform_and_no_globals() -> None:
     out = sam.expand(template())
     assert "Transform" not in out and "Globals" not in out
-    assert not any(r["Type"].startswith("AWS::Serverless::") for r in out["Resources"].values())
+    assert not any(r["Type"].startswith("AWS::Serverless::") for r in cast(Resources, out["Resources"]).values())
     assert "SAM" not in json.dumps(out) and "Serverless" not in json.dumps(out)
     assert_template_ok(out)
 
@@ -94,7 +94,7 @@ def test_every_plain_resource_sam_makes_for_these_events_is_there() -> None:
 def test_http_api_events_become_plain_apigateway_resources_without_openapi() -> None:
     tpl = sam.template({"Web": sam.function(handler="h", code_uri="s3://b/k.zip", events={
         "Get": sam.http_api_event("/orders", "get"), "Post": sam.http_api_event("/orders", "POST")})})
-    out = sam.expand(tpl)["Resources"]
+    out = cast(Resources, sam.expand(tpl)["Resources"])
     assert {r["Type"] for r in out.values()} >= {"AWS::ApiGatewayV2::Api", "AWS::ApiGatewayV2::Route", "AWS::ApiGatewayV2::Integration", "AWS::ApiGatewayV2::Stage"}
     assert sorted(r["Properties"]["RouteKey"] for r in out.values() if r["Type"] == "AWS::ApiGatewayV2::Route") == ["GET /orders", "POST /orders"]
     assert "Body" not in json.dumps(out)
@@ -107,7 +107,7 @@ def test_globals_merge_and_ignore_globals() -> None:
          "B": serverless.function(Handler="h", CodeUri="s3://b/k.zip", ignore_globals=["Timeout"])},
         function_globals={"Runtime": "python3.12", "Timeout": 9, "Environment": {"Variables": {"G": "g"}}},
     )
-    out = sam.expand(tpl)["Resources"]
+    out = cast(Resources, sam.expand(tpl)["Resources"])
     assert out["A"]["Properties"]["Environment"] == {"Variables": {"G": "g", "X": "1"}}
     assert out["A"]["Properties"]["Timeout"] == 9
     assert "Timeout" not in out["B"]["Properties"]
@@ -218,7 +218,7 @@ def test_state_machine_matches_sam() -> None:
 def test_rest_api_events_become_plain_apigateway_v1_resources() -> None:
     tpl = sam.template({"Web": sam.function(handler="h", code_uri="s3://b/k.zip", events={
         "List": sam.api_event("/orders", "get"), "One": sam.api_event("/orders/{id}", "GET"), "Root": sam.api_event("/", "GET")})})
-    out = sam.expand(tpl)["Resources"]
+    out = cast(Resources, sam.expand(tpl)["Resources"])
     kinds = [r["Type"] for r in out.values()]
     assert kinds.count("AWS::ApiGateway::Method") == 3 and kinds.count("AWS::ApiGateway::Resource") == 2
     parts = {r["Properties"]["PathPart"] for r in out.values() if r["Type"] == "AWS::ApiGateway::Resource"}
@@ -227,5 +227,5 @@ def test_rest_api_events_become_plain_apigateway_v1_resources() -> None:
     deployments = [k for k, r in out.items() if r["Type"] == "AWS::ApiGateway::Deployment"]
     assert len(deployments) == 1
     other = sam.expand(sam.template({"Web": sam.function(handler="h", code_uri="s3://b/k.zip", events={"List": sam.api_event("/orders", "get")})}))
-    assert [k for k, r in other["Resources"].items() if r["Type"] == "AWS::ApiGateway::Deployment"] != deployments  # new routes, new deployment
+    assert [k for k, r in cast(Resources, other["Resources"]).items() if r["Type"] == "AWS::ApiGateway::Deployment"] != deployments  # new routes, new deployment
     assert_template_ok(sam.expand(tpl))

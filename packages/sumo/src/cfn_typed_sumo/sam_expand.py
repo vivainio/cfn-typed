@@ -360,6 +360,8 @@ def expand(template: Template) -> Template:
         raise NotImplementedError(f"Globals not supported by expand: {', '.join(sorted(other))}")
     resources: Resources = {}
     for name, res in template["Resources"].items():
+        if isinstance(res, list):
+            raise NotImplementedError(f"{name}: resource loops are not supported by SAM expand")
         match res["Type"]:
             case "AWS::Serverless::Function":
                 resources |= _function(name, res, defaults, template["Resources"])

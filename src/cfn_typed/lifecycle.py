@@ -26,6 +26,8 @@ def find_lifecycle_problems(template: Mapping[str, Any], *, today: date | None =
     resolver = _Resolver(template, defaults)
     out: list[str] = []
     for logical, resource in template.get("Resources", {}).items():
+        if not isinstance(resource, Mapping):
+            continue
         props = resource.get("Properties")
         if resource.get("Type") != "AWS::Lambda::Function" or not isinstance(props, Mapping) or "Runtime" not in props:
             continue

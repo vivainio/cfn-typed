@@ -5,8 +5,8 @@ package holds the intrinsics, template types and a few helpers.
 """
 
 from cfn_typed.comments import note
-from cfn_typed.base import AnyResource, HasResources, Output, Parameter, Resources, Tag, Template
-from cfn_typed.helpers import combine, merge, tags
+from cfn_typed.base import AnyResource, ForEach, HasResources, LoopResources, Output, Parameter, Resources, Tag, Template
+from cfn_typed.helpers import combine, for_each, merge, tags, with_language_extensions
 from cfn_typed.params import Params, dynamic_ssm
 from cfn_typed.policy import AnyStatement, NotActionStatement, PolicyDocument, Statement, allow, assume_role_policy, deny, policy_document
 from cfn_typed.render import to_json, to_yaml
@@ -16,9 +16,9 @@ from cfn_typed.intrinsics import (
 )
 
 __all__ = [
-    "AnyResource", "AnyStatement", "ConditionFn", "Expr", "HasResources", "Intrinsic", "NotActionStatement", "Output", "Parameter", "Params",
+    "AnyResource", "AnyStatement", "ConditionFn", "Expr", "ForEach", "HasResources", "Intrinsic", "LoopResources", "NotActionStatement", "Output", "Parameter", "Params",
     "PolicyDocument", "Resources", "Statement", "Tag", "Template",
     "allow", "and_", "arn", "assume_role_policy", "base64", "cidr", "combine", "condition_ref", "deny", "dynamic_ssm", "equals",
-    "find_in_map", "get_att", "get_azs", "if_", "import_value", "join", "merge", "not_", "note", "or_", "policy_document", "ref",
-    "select", "split", "sub", "tags", "to_json", "to_yaml",
+    "find_in_map", "for_each", "get_att", "get_azs", "if_", "import_value", "join", "merge", "not_", "note", "or_", "policy_document", "ref",
+    "select", "split", "sub", "tags", "to_json", "to_yaml", "with_language_extensions",
 ]

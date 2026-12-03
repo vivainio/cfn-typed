@@ -13,6 +13,8 @@ import re
 from collections.abc import Mapping
 from typing import Any
 
+from cfn_typed._resource_entries import FOR_EACH_PREFIX, PLACEHOLDER, resource_entries
+
 LIMITS = {"Resources": 500, "Parameters": 200, "Outputs": 200, "Mappings": 200}
 MAPPING_ATTRIBUTES = 200
 DESCRIPTION_BYTES = 1024
@@ -27,15 +29,24 @@ def find_limit_problems(template: Mapping[str, Any], *, inline: bool = False) ->
     problems: list[str] = []
     for section, most in LIMITS.items():
         count = len(template.get(section, {}))
+        if section == "Resources":
+            count = sum(not name.startswith(FOR_EACH_PREFIX) for name in template.get(section, {}))
         if count > most:
             problems.append(f"{section}: {count} entries, but a template may have at most {most}")
     for name, body in template.get("Mappings", {}).items():
         if isinstance(body, Mapping) and len(body) > MAPPING_ATTRIBUTES:
             problems.append(f"Mappings.{name}: {len(body)} top-level keys, but a mapping may have at most {MAPPING_ATTRIBUTES}")
     for section in _NAMED:
-        for name in template.get(section, {}):
-            if not _LOGICAL_ID.match(name):
-                problems.append(f"{section}.{name}: a logical ID may only have letters and digits")
+        entries = (
+            resource_entries(template.get(section, {})) if section == "Resources"
+            else ((name, f"{section}.{name}", None, ()) for name in template.get(section, {}))
+        )
+        for name, path, _, identifiers in entries:
+            if section == "Resources" and name.startswith(FOR_EACH_PREFIX):
+                continue
+            literal = PLACEHOLDER.sub(lambda match: "X" if match[1] in identifiers else match[0], name)
+            if not _LOGICAL_ID.fullmatch(literal):
+                problems.append(f"{path}: a logical ID may only have letters and digits")
     description = template.get("Description")
     if isinstance(description, str) and len(description.encode()) > DESCRIPTION_BYTES:
         problems.append(f"Description: {len(description.encode())} bytes, but at most {DESCRIPTION_BYTES} are allowed")

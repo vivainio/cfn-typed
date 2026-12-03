@@ -97,6 +97,8 @@ def find_combination_problems(template: Mapping[str, Any], types: ModuleType | M
     tables = _Tables(types, "RULES")
     out: list[str] = []
     for logical, resource in template.get("Resources", {}).items():
+        if not isinstance(resource, Mapping):
+            continue
         for path, kind, data in tables.get(resource.get("Type")) or []:
             for obj, where in _objects(resource.get("Properties", {}), path, f"Resources.{logical}.Properties"):
                 _check(obj, kind, data, where, out)

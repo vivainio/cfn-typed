@@ -180,6 +180,22 @@ def test_refresh_redownloads_only_when_asked_and_keeps_the_cache_on_failure(tmp_
     assert list(cache.parent.iterdir()) == [cache]  # and no half-downloaded file
 
 
+def test_schemas_path_that_does_not_exist_is_the_download_target(tmp_path: Any, monkeypatch: Any) -> None:
+    import json
+    import zipfile
+
+    source = tmp_path / "source.zip"
+    with zipfile.ZipFile(source, "w") as zf:
+        zf.writestr("q.json", json.dumps({"typeName": "AWS::SQS::Queue", "properties": {"QueueName": {"type": "string"}}, "additionalProperties": False}))
+    monkeypatch.setattr(gen, "SCHEMA_URL", source.as_uri())
+    (tmp_path / "cfn-typegen.toml").write_text('out = "gen"\ntypes = ["AWS::SQS::Queue"]\nschemas = ".schemas/CloudformationSchema.zip"\n')
+    target = tmp_path / ".schemas" / "CloudformationSchema.zip"
+    gen.main(["--config", str(tmp_path / "cfn-typegen.toml")])
+    assert target.is_file() and (tmp_path / "gen" / "sqs.py").is_file()
+    source.unlink()                                  # a restored cache is enough: nothing is downloaded
+    gen.main(["--config", str(tmp_path / "cfn-typegen.toml")])
+
+
 def test_init_repo_scaffolds_a_types_only_package(tmp_path: Any) -> None:
     root = tmp_path / "acme-cfn"
     gen.main(["init-repo", "acme-cfn", "AWS::S3::*", "AWS::SQS::Queue", "--dir", str(root)])

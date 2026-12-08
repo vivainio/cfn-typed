@@ -624,7 +624,7 @@ def search_main(argv: list[str]) -> None:
     )
     ap.add_argument("terms", nargs="+", help="words that must all match, e.g. load balancer")
     ap.add_argument("--limit", type=int, default=20, help="most results to show (default 20)")
-    ap.add_argument("--schemas", help="CloudformationSchema.zip: a local path or s3://bucket/key (default: AWS's public URL, cached)")
+    ap.add_argument("--schemas", help="CloudformationSchema.zip: a local path (downloaded there if missing) or s3://bucket/key (default: AWS's public URL, cached)")
     ap.add_argument("--refresh", action="store_true", help="download the schemas again, picking up new AWS resources")
     args = ap.parse_args(argv)
 
@@ -696,7 +696,7 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--no-docs", action="store_true", help="leave the description docstrings out (much smaller output)")
     ap.add_argument("--no-constraints", action="store_true", help="leave out the CONSTRAINTS, ATTRIBUTES and RULES tables that the template checks read (smaller output)")
     ap.add_argument("--literal-enums", action="store_true", help="type properties that have a fixed set of values as Literal[...]; AWS adding a value is a type error until you regenerate")
-    ap.add_argument("--schemas", help="CloudformationSchema.zip: a local path or s3://bucket/key (default: AWS's public URL, cached)")
+    ap.add_argument("--schemas", help="CloudformationSchema.zip: a local path (downloaded there if missing) or s3://bucket/key (default: AWS's public URL, cached)")
     ap.add_argument("--refresh", action="store_true", help="download the schemas again, picking up new AWS resources")
     ap.add_argument("--sam", metavar="TAG", help="also generate AWS::Serverless::* from this SAM release, e.g. v1.116.0 (or `sam` in the config file)")
     args = ap.parse_args(argv)

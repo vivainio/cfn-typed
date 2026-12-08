@@ -55,7 +55,7 @@ cfn-typegen search load balancer                       # find a type name
 ```
 
 Type names are case-insensitive globs and an unmatched name is an error. The
-schema zip is downloaded once into `~/.cache/cfn-typegen/`; `--schemas` points at a local copy or an `s3://bucket/key` zip (fetched with the `aws` CLI),
+schema zip is downloaded once into `~/.cache/cfn-typegen/`; `--schemas` points at a local copy (downloaded there first if the file is missing, so a CI cache can hold it) or an `s3://bucket/key` zip (fetched with the `aws` CLI),
 and `--refresh` downloads it again to pick up new AWS resources. Then rerun your generate command.
 Rerunning replaces earlier generated files in the output directory.
 

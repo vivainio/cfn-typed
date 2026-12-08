@@ -17,6 +17,27 @@ credentials) into the same cache and reused until `--refresh`.
 `cfn-typegen install-schema [--profile NAME] s3://bucket/key` copies such a zip over the default cached one, so later
 runs use it without `--schemas` (give a local path, or nothing for AWS's URL, to do the same). A rerun replaces only files it generated earlier.
 
+### Choosing where the schemas are kept
+
+`--schemas PATH` (or `schemas = "PATH"` in the config file) names the zip to use. If the file is
+there it is used as it is; if it is not, AWS's zip is downloaded to that path first. So the path is
+both the download target and the cache, and a CI cache can hold it:
+
+```toml
+schemas = ".schemas/CloudformationSchema.zip"   # in cfn-typegen.toml
+```
+
+```yaml
+- uses: actions/cache@v4
+  with:
+    path: .schemas
+    key: cfn-schemas-${{ hashFiles('cfn-typegen.toml') }}   # add a date or week number to refresh now and then
+- run: uv run cfn-typegen
+```
+
+A cache hit skips the download; a miss downloads and the action saves the file at the end of the job.
+`--refresh` always downloads again. Add `.schemas/` to `.gitignore` unless you want to commit a pinned snapshot.
+
 `--no-docs` leaves out the description docstrings (the first sentence of each property's
 AWS documentation). The types are identical; the output is about 30% smaller.
 

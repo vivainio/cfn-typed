@@ -50,7 +50,9 @@ come from [Permission names](permissions.md).
 |---|---|
 | `allow`, `deny` | build a `Statement` |
 | `Statement`, `NotActionStatement`, `AnyStatement` | the statement types |
-| `PolicyDocument`, `policy_document` | the document type, and a builder that wraps statements in it |
+| `StatementOrIf` | a policy statement or a CloudFormation `Fn::If` entry |
+| `PolicyDocument`, `policy_document` | the document type and its builder, both accepting `StatementOrIf` entries |
+| `statement_if` | includes a typed statement when the condition is true and omits it with `AWS::NoValue` otherwise |
 | `assume_role_policy` | a trust policy for a service or account principal |
 
 Principals and condition builders (`service`, `aws`, `string_equals`, `merge_conditions`, ...) are

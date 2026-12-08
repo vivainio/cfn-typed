@@ -172,4 +172,5 @@ def test_assume_role_policy() -> None:
     }
     cross = assume_role_policy(aws("arn:root"), condition=string_equals("sts:ExternalId", "x"), sid="Partner")
     [statement] = cross["Statement"]
+    assert "Sid" in statement and "Condition" in statement
     assert statement["Sid"] == "Partner" and statement["Condition"] == {"StringEquals": {"sts:ExternalId": "x"}}

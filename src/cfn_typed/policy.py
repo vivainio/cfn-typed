@@ -20,7 +20,7 @@ from typing import Any, Final, Literal, NotRequired, cast, overload
 
 from typing_extensions import TypedDict, Unpack
 
-from cfn_typed.intrinsics import Expr
+from cfn_typed.intrinsics import Expr, If, if_, ref
 
 ANY: Final = "*"  # every principal, as in `Principal: "*"`
 
@@ -62,16 +62,22 @@ class NotActionStatement(TypedDict, closed=True):
 
 
 type AnyStatement = Statement | NotActionStatement
+type StatementOrIf = AnyStatement | If
 
 
 class PolicyDocument(TypedDict, closed=True):
     Version: Literal["2012-10-17"]
-    Statement: list[AnyStatement]
+    Statement: list[StatementOrIf]
 
 
-def policy_document(statements: Iterable[AnyStatement]) -> PolicyDocument:
+def policy_document(statements: Iterable[StatementOrIf]) -> PolicyDocument:
     """A policy document for a role's inline policy, a managed policy, a bucket policy, ..."""
     return {"Version": "2012-10-17", "Statement": list(statements)}
+
+
+def statement_if(condition: str, statement: AnyStatement) -> If:
+    """Include a policy statement only when the CloudFormation condition is true."""
+    return if_(condition, statement, ref("AWS::NoValue"))
 
 
 # -- principals ------------------------------------------------------------------------------------------------

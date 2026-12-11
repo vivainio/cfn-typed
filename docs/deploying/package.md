@@ -62,6 +62,29 @@ or adjust the path, as for [SAM's `CodeUri`](sam.md).
 - **It leaves your rendered file alone.** The local path stays in `rendered/`, so the committed file does not change
   per release, and the diff stays about the infrastructure. The packaged copy is an output of CI, not something to commit.
 
+## A zip that does not change when the code does not
+
+A zip made the usual way records each file's modification time, so building the same code twice gives two different
+files, and a key made from the file's hash changes on every build. Lambda then updates every function on every deploy,
+even for a change that was only in the template. `cfn_typed.packaging.write_zip` writes the zip so that the same files
+give the same bytes:
+
+```python
+from cfn_typed.packaging import write_zip
+
+digest = write_zip("build/app", "dist/app.zip")      # build/app: your code, with the dependencies already installed in it
+key = f"worker/{digest}/app.zip"                       # upload dist/app.zip there, and pass the key as a parameter
+```
+
+The members are sorted, every one has the timestamp 1980-01-01, the same zip attributes on every machine, and mode 644
+or 755. `__pycache__` and `.pyc` files are left out (`exclude=` changes that). The function does not install anything:
+the dependencies go into the directory first (`pip install -t`, `uv pip install --target`), as above.
+
+Use the digest in the key and pass the key to the template as a parameter, as [`code.s3`](#where-the-code-is) allows: the rendered file
+does not change per release, and a function updates only when its code did. The compressed bytes come from the interpreter's
+zlib, so build the zip once, in CI, and upload that file to every region. Two machines with different zlib builds can disagree
+on the hash for the same files.
+
 ## Where the code is
 
 `cfn_typed.code` has one constructor for each place a function's code can be, and `function` (and anything that

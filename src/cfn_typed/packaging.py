@@ -7,6 +7,7 @@ fine and fails when it is first called. These checks cover that:
     find_zip_problems("build/app.zip", required=["app.py"], handler="app.handler")   # [] when the zip is sound
     find_wsgi_problems("build/app.zip", app="api.app")                                # the Serverless WSGI plugin's three files
     call_handler("build/app.zip", "app.handler", {"path": "/health"})                 # run the handler once, in a subprocess
+    write_zip("build/app", "dist/app.zip")                                            # the same files, the same zip, whenever it is built
     find_missing_code(template, buckets={"ServerlessDeploymentBucket": "my-bucket"})  # every S3Key the template names exists
 
 The zip checks read the file only. `call_handler` runs the code in the zip, in a fresh interpreter, so run it on a zip you
@@ -14,6 +15,8 @@ built and trust. `find_missing_code` calls `aws s3api head-object`, once for eac
 """
 
 import ast
+import fnmatch
+import hashlib
 import json
 import os
 import subprocess
@@ -41,6 +44,46 @@ def wsgi_config(app: str, *, text_mime_types: Sequence[str] | None = None) -> st
     if text_mime_types:
         config["text_mime_types"] = list(text_mime_types)
     return json.dumps(config)
+
+
+ZIP_TIMESTAMP = (1980, 1, 1, 0, 0, 0)
+"""The time every member of a zip from `write_zip` has: the earliest a zip can hold, so it says nothing about when it was built."""
+
+ZIP_EXCLUDE = ("__pycache__", "*.pyc")
+"""What `write_zip` leaves out by default: the interpreter's caches, which differ between machines and Python builds."""
+
+
+def write_zip(root: str | PathLike[str], out: str | PathLike[str], *, exclude: Sequence[str] = ZIP_EXCLUDE) -> str:
+    """Zip the files under `root` into `out`, and return the SHA-256 of the zip as hex. The same files give the same zip, so the same hash.
+
+    A zip made the usual way records each file's modification time, so building the same code twice gives two different
+    zips, and a key made from the hash changes on every build. Here the members are sorted by name, every one has the
+    timestamp `ZIP_TIMESTAMP` and the same fixed zip attributes, and its mode is 755 when the file is executable and 644
+    otherwise. Nothing about the machine, the checkout or the time goes in. Use the hash in the key of `code.s3` and
+    Lambda updates a function only when its code changed.
+
+    `exclude` are glob patterns for a file or directory name anywhere under `root`; the default leaves out `__pycache__`
+    and `.pyc` files. Symbolic links are followed. This does not build anything: install the dependencies into `root` first
+    (`pip install -t`, `uv pip install --target`). The compressed bytes come from the interpreter's zlib, so build the zip
+    once, in CI, and deploy that file to every region, instead of expecting two machines to agree on the hash.
+    """
+    base = os.fspath(root)
+    files: list[tuple[str, str]] = []
+    for directory, subdirs, names in os.walk(base):
+        subdirs[:] = [d for d in subdirs if not any(fnmatch.fnmatch(d, pattern) for pattern in exclude)]
+        for name in names:
+            if not any(fnmatch.fnmatch(name, pattern) for pattern in exclude):
+                full = os.path.join(directory, name)
+                files.append((os.path.relpath(full, base).replace(os.sep, "/"), full))
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as archive:
+        for name, full in sorted(files):
+            info = zipfile.ZipInfo(name, ZIP_TIMESTAMP)
+            info.create_system = 3  # Unix, whatever machine this runs on
+            info.external_attr = (0o755 if os.stat(full).st_mode & 0o111 else 0o644) << 16
+            with open(full, "rb") as handle:
+                archive.writestr(info, handle.read(), zipfile.ZIP_DEFLATED, compresslevel=6)
+    with open(out, "rb") as built:
+        return hashlib.sha256(built.read()).hexdigest()
 
 
 def _members(path: str | PathLike[str]) -> dict[str, zipfile.ZipInfo]:

@@ -1,11 +1,14 @@
+import hashlib
 import json
+import os
+import stat
 import zipfile
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-from cfn_typed.packaging import WSGI_FILES, call_handler, find_missing_code, find_wsgi_problems, find_zip_problems, wsgi_config
+from cfn_typed.packaging import WSGI_FILES, call_handler, find_missing_code, find_wsgi_problems, find_zip_problems, wsgi_config, write_zip
 from cfn_typed.testing import assert_code_exists, assert_wsgi_package_ok, assert_zip_ok
 
 
@@ -97,3 +100,58 @@ def test_missing_s3_code_is_reported_once_per_object() -> None:
 def test_an_unnamed_bucket_is_reported_not_guessed() -> None:
     problems = find_missing_code(TEMPLATE, lambda b, k: True)
     assert len(problems) == 2 and all("not given a name" in p for p in problems)
+
+
+def make_tree(root: Path, files: dict[str, str], *, mtime: int, executable: tuple[str, ...] = ()) -> Path:
+    for name, text in files.items():
+        path = root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+        path.chmod(0o755 if name in executable else 0o600)
+        os.utime(path, (mtime, mtime))
+    return root
+
+
+TREE = {"app.py": APP, "pkg/__init__.py": "def run(): ...\n", "pkg/util.py": "x = 1\n", "bin/tool": "#!/bin/sh\n"}
+
+
+def test_the_same_files_give_the_same_zip_whenever_they_were_written(tmp_path: Path) -> None:
+    first = make_tree(tmp_path / "a", TREE, mtime=1_000_000_000, executable=("bin/tool",))
+    second = make_tree(tmp_path / "b", dict(reversed(list(TREE.items()))), mtime=1_700_000_000, executable=("bin/tool",))
+    digest = write_zip(first, tmp_path / "a.zip")
+    assert write_zip(second, tmp_path / "b.zip") == digest
+    assert (tmp_path / "a.zip").read_bytes() == (tmp_path / "b.zip").read_bytes()
+    assert digest == hashlib.sha256((tmp_path / "a.zip").read_bytes()).hexdigest()
+
+
+def test_other_files_give_another_hash(tmp_path: Path) -> None:
+    first = make_tree(tmp_path / "a", TREE, mtime=1_000_000_000)
+    digest = write_zip(first, tmp_path / "a.zip")
+    (first / "pkg/util.py").write_text("x = 2\n")
+    assert write_zip(first, tmp_path / "a2.zip") != digest
+
+
+def test_the_members_are_sorted_with_a_fixed_time_and_normalized_modes(tmp_path: Path) -> None:
+    root = make_tree(tmp_path / "a", TREE, mtime=1_700_000_000, executable=("bin/tool",))
+    write_zip(root, tmp_path / "a.zip")
+    with zipfile.ZipFile(tmp_path / "a.zip") as archive:
+        infos = archive.infolist()
+    assert [i.filename for i in infos] == ["app.py", "bin/tool", "pkg/__init__.py", "pkg/util.py"]
+    assert {i.date_time for i in infos} == {(1980, 1, 1, 0, 0, 0)}
+    modes = {i.filename: stat.S_IMODE(i.external_attr >> 16) for i in infos}
+    assert modes == {"app.py": 0o644, "bin/tool": 0o755, "pkg/__init__.py": 0o644, "pkg/util.py": 0o644}
+
+
+def test_caches_are_left_out_unless_the_patterns_say_otherwise(tmp_path: Path) -> None:
+    root = make_tree(tmp_path / "a", {**TREE, "pkg/__pycache__/util.cpython-313.pyc": "x", "pkg/old.pyc": "x", "notes.txt": "x"}, mtime=1)
+    write_zip(root, tmp_path / "a.zip")
+    assert sorted(zipfile.ZipFile(tmp_path / "a.zip").namelist()) == ["app.py", "bin/tool", "notes.txt", "pkg/__init__.py", "pkg/util.py"]
+    write_zip(root, tmp_path / "b.zip", exclude=["*.txt"])
+    assert "notes.txt" not in zipfile.ZipFile(tmp_path / "b.zip").namelist()
+    assert "pkg/old.pyc" in zipfile.ZipFile(tmp_path / "b.zip").namelist()
+
+
+def test_a_zip_from_write_zip_passes_the_zip_checks(tmp_path: Path) -> None:
+    root = make_tree(tmp_path / "a", TREE, mtime=1)
+    write_zip(root, tmp_path / "a.zip")
+    assert_zip_ok(tmp_path / "a.zip", ["app.py"], handler="app.handler")
